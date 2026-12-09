@@ -23,6 +23,11 @@ export function parseStructuredJson(rawText) {
   }
 }
 
+/**
+ * Calls the Gemini REST API server-side using `x-goog-api-key` and strict timeout handling.
+ * @param {object} options
+ * @returns {Promise<string>}
+ */
 export async function callGeminiApi({
   apiKey,
   model,

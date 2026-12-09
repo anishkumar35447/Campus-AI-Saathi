@@ -2,6 +2,11 @@ import { extractText } from 'unpdf';
 import { LIMITS } from './config.js';
 import { sanitizeFilename, sanitizeText } from './security.js';
 
+/**
+ * Checks for the `%PDF-` signature within the first 1024 bytes of a buffer.
+ * @param {Buffer} buffer
+ * @returns {boolean}
+ */
 export function hasPdfMagicBytes(buffer) {
   if (!Buffer.isBuffer(buffer) || buffer.length < 5) return false;
   const header = buffer.subarray(0, 1024).toString('latin1');
@@ -80,6 +85,10 @@ export function chunkDocumentPages({
   return chunks;
 }
 
+/**
+ * Validates and extracts page-attributed chunks from a binary PDF buffer.
+ * @param {{ buffer: Buffer, filename: string, docId: string }} options
+ */
 export async function parsePdfBuffer({ buffer, filename, docId }) {
   if (!Buffer.isBuffer(buffer) || buffer.length === 0) {
     throw new Error('EMPTY_PDF');

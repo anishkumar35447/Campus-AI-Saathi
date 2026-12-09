@@ -68,6 +68,7 @@ export function MessageBubble({
                 key={source.id}
                 type="button"
                 className="source-chip"
+                aria-label={`Inspect source ${source.docName} page ${source.page}`}
                 onClick={() => onSelectSource(source)}
               >
                 <FileText size={13} aria-hidden="true" />
@@ -105,6 +106,7 @@ export function MessageBubble({
             <button
               type="button"
               className="action-chip"
+              aria-label={copied ? t(language, 'copied') : t(language, 'copy')}
               onClick={handleCopy}
             >
               {copied ? (

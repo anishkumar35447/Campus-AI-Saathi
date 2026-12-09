@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { X } from 'lucide-react';
 
 const SHORTCUTS = [
@@ -11,7 +12,18 @@ const SHORTCUTS = [
   { keys: 'Esc', desc: 'Close active dialog or drawer' },
 ];
 
+/**
+ * Accessible reference dialog listing all keyboard navigation shortcuts.
+ */
 export function ShortcutsModal({ isOpen, onClose }) {
+  const closeBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      closeBtnRef.current?.focus();
+    }
+  }, [isOpen]);
+
   if (!isOpen) return null;
 
   return (
@@ -33,6 +45,7 @@ export function ShortcutsModal({ isOpen, onClose }) {
             Keyboard Shortcuts
           </h2>
           <button
+            ref={closeBtnRef}
             type="button"
             className="icon-btn"
             onClick={onClose}

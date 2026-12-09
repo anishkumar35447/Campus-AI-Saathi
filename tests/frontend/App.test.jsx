@@ -75,7 +75,7 @@ describe('Campus Saathi AI+ App Integration', () => {
     });
 
     // Click source citation chip to open SourceDrawer
-    await user.click(screen.getByRole('button', { name: /OS_Deadlocks_Notes\.pdf · p\.1/i }));
+    await user.click(screen.getByRole('button', { name: /OS_Deadlocks_Notes\.pdf.*1/i }));
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText(/Coffman \(1971\) proved four necessary conditions/i)).toBeInTheDocument();
 

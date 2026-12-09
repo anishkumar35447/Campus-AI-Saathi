@@ -1,6 +1,18 @@
+import { useEffect, useRef } from 'react';
 import { FileText, MessageSquarePlus, X } from 'lucide-react';
 
+/**
+ * Accessible modal drawer displaying the cited PDF page excerpt and quick follow-up action.
+ */
 export function SourceDrawer({ source, onClose, onAskAboutSource }) {
+  const closeBtnRef = useRef(null);
+
+  useEffect(() => {
+    if (source) {
+      closeBtnRef.current?.focus();
+    }
+  }, [source]);
+
   if (!source) return null;
 
   return (
@@ -23,6 +35,7 @@ export function SourceDrawer({ source, onClose, onAskAboutSource }) {
             <span>{source.docName}</span>
           </h2>
           <button
+            ref={closeBtnRef}
             type="button"
             className="icon-btn"
             onClick={onClose}

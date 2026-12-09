@@ -47,6 +47,9 @@ async function requestJson(url, options = {}) {
   return data;
 }
 
+/**
+ * Fetches backend readiness and configured limits from `/api/health`.
+ */
 export async function fetchHealth() {
   return requestJson('/api/health', { method: 'GET' });
 }
@@ -67,6 +70,11 @@ export async function generateQuiz(payload, signal) {
   });
 }
 
+/**
+ * Validates a PDF file client-side (type and 8 MB limit) and encodes it as base64.
+ * @param {File} file
+ * @returns {Promise<string>}
+ */
 export function fileToBase64(file) {
   return new Promise((resolve, reject) => {
     if (!file) {

@@ -80,6 +80,10 @@ function formatChunksForPrompt(chunks) {
     .join('\n\n---\n\n');
 }
 
+/**
+ * Builds a structured Gemini `generateContent` request for multilingual study tutoring.
+ * @param {object} options
+ */
 export function buildChatPayload({
   message,
   language,
@@ -135,6 +139,10 @@ export function buildChatPayload({
   };
 }
 
+/**
+ * Builds a structured Gemini `generateContent` request for adaptive MCQ quiz generation.
+ * @param {object} options
+ */
 export function buildQuizPayload({
   topic,
   language,

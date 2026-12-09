@@ -10,6 +10,11 @@ const STOPWORDS = new Set([
   'kya', 'hai', 'aur', 'kaise', 'mein', 'ko', 'ke', 'ki', 'ka', 'batao', 'samjhao',
 ]);
 
+/**
+ * Tokenizes English and Hindi Devanagari text (including combining marks) while filtering stopwords.
+ * @param {string} text
+ * @returns {string[]}
+ */
 export function tokenize(text) {
   if (typeof text !== 'string' || !text) return [];
   const matches = text.toLowerCase().match(/[\p{L}\p{M}\p{N}]+/gu) || [];
@@ -31,6 +36,12 @@ function buildEffectiveQuery(query, history = []) {
   return query;
 }
 
+/**
+ * Ranks document chunks using BM25 scoring with exact-phrase boost and history blending.
+ * @param {string} query
+ * @param {Array<object>} chunks
+ * @param {{ topK?: number, history?: Array<{ role: string, text: string }> }} [options]
+ */
 export function retrieveRelevantChunks(query, chunks, { topK = 5, history = [] } = {}) {
   if (!Array.isArray(chunks) || chunks.length === 0) return [];
 

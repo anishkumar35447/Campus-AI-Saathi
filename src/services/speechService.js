@@ -8,6 +8,11 @@ export function isTtsSupported() {
   return Boolean(window.speechSynthesis && typeof window.SpeechSynthesisUtterance !== 'undefined');
 }
 
+/**
+ * Strips markdown formatting, code fences, and inline page citations for natural TTS playback.
+ * @param {string} markdown
+ * @returns {string}
+ */
 export function stripMarkdownForSpeech(markdown) {
   if (typeof markdown !== 'string') return '';
   return markdown

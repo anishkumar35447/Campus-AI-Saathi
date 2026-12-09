@@ -1,10 +1,23 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 
+/**
+ * Accessible dialog allowing students to personalize major, academic level, and study goal.
+ */
 export function StudyProfileModal({ isOpen, profile, onSave, onClose }) {
   const [major, setMajor] = useState(profile.major);
   const [year, setYear] = useState(profile.year);
   const [goal, setGoal] = useState(profile.goal);
+  const majorInputRef = useRef(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setMajor(profile.major);
+      setYear(profile.year);
+      setGoal(profile.goal);
+      majorInputRef.current?.focus();
+    }
+  }, [isOpen, profile]);
 
   if (!isOpen) return null;
 
@@ -52,6 +65,7 @@ export function StudyProfileModal({ isOpen, profile, onSave, onClose }) {
               Major / Stream
             </label>
             <input
+              ref={majorInputRef}
               id="profile-major"
               type="text"
               className="text-input"

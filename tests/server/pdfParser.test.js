@@ -4,7 +4,7 @@ import { chunkDocumentPages, hasPdfMagicBytes, parsePdfBuffer } from '../../serv
 
 function createMinimalPdfBuffer(text = 'Campus Saathi Deadlock Notes') {
   const safeText = text.replace(/[()\\]/g, '');
-  const streamContent = `BT /F1 12 Tf 72 720 Td (${safeText}) Tj ET`;
+  const streamContent = safeText ? `BT /F1 12 Tf 72 720 Td (${safeText}) Tj ET` : '';
   const objects = [
     '1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n',
     '2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n',
@@ -48,7 +48,11 @@ describe('PDF Parser & Chunker', () => {
     expect(chunks[chunks.length - 1].page).toBe(2);
   });
 
-  it('rejects disguised non-PDF files', async () => {
+  it('rejects empty buffers, disguised non-PDF files, and textless PDFs', async () => {
+    await expect(
+      parsePdfBuffer({ buffer: Buffer.alloc(0), filename: 'empty.pdf', docId: 'doc-empty' }),
+    ).rejects.toThrow('EMPTY_PDF');
+
     await expect(
       parsePdfBuffer({
         buffer: Buffer.from('MZ fake executable'),
@@ -56,6 +60,14 @@ describe('PDF Parser & Chunker', () => {
         docId: 'doc-bad',
       }),
     ).rejects.toThrow('INVALID_PDF_HEADER');
+
+    await expect(
+      parsePdfBuffer({
+        buffer: createMinimalPdfBuffer(''),
+        filename: 'scanned.pdf',
+        docId: 'doc-scanned',
+      }),
+    ).rejects.toThrow('NO_EXTRACTABLE_TEXT');
   });
 
   it('extracts text and metadata from a real PDF binary buffer', async () => {
