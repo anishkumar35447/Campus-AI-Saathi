@@ -2,6 +2,8 @@
 
 > **PromptWars Challenge 3: Human-AI Interaction** — A multilingual (Hindi, English, Hinglish), voice-enabled, document-grounded AI study companion and adaptive quiz lab built specifically for college students.
 
+**Live Deployment:** https://campus-ai-saathi.vercel.app
+
 ---
 
 ## Judging Criteria Alignment
