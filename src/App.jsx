@@ -20,6 +20,9 @@ function formatTimeNow() {
   return new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
+/**
+ * Root workspace shell connecting multilingual Tutor Chat, Voice I/O, PDF RAG, and Quiz Lab.
+ */
 export default function App() {
   const { theme, toggleTheme } = useTheme();
   const session = useStudySession();
@@ -135,36 +138,39 @@ export default function App() {
     setIsLoadingChat(false);
   }, []);
 
-  const handleUploadPdf = useCallback(
-    async (file) => {
-      setErrorMsg('');
-      setIsUploadingPdf(true);
-      try {
-        const result = await uploadPdfFile(file);
-        session.addDocument(result.document);
-        if (session.documents.length === 0) {
-          session.setMode('document');
-        }
-        setIsMobileMenuOpen(false);
-      } catch (err) {
-        setErrorMsg(err?.message || 'Failed to process PDF.');
-      } finally {
-        setIsUploadingPdf(false);
-      }
-    },
-    [session],
-  );
-
-  const handleLoadSamplePack = useCallback(
-    (pack) => {
-      setErrorMsg('');
-      session.addDocument(pack);
+  const registerStudyDocument = useCallback(
+    (doc) => {
+      session.addDocument(doc);
       if (session.documents.length === 0) {
         session.setMode('document');
       }
       setIsMobileMenuOpen(false);
     },
     [session],
+  );
+
+  const handleUploadPdf = useCallback(
+    async (file) => {
+      setErrorMsg('');
+      setIsUploadingPdf(true);
+      try {
+        const result = await uploadPdfFile(file);
+        registerStudyDocument(result.document);
+      } catch (err) {
+        setErrorMsg(err?.message || 'Failed to process PDF.');
+      } finally {
+        setIsUploadingPdf(false);
+      }
+    },
+    [registerStudyDocument],
+  );
+
+  const handleLoadSamplePack = useCallback(
+    (pack) => {
+      setErrorMsg('');
+      registerStudyDocument(pack);
+    },
+    [registerStudyDocument],
   );
 
   const handleQuizFromTopic = useCallback((topic) => {

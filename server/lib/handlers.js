@@ -27,6 +27,21 @@ const DEFAULT_FOLLOWUPS = {
   bilingual: ['Iska real-life example do', 'Exam ke liye key points batao', 'Is topic par quiz lo'],
 };
 
+const PDF_ERROR_MAP = {
+  EMPTY_PDF: [400, 'The uploaded PDF file is empty.'],
+  PDF_TOO_LARGE: [413, 'PDF exceeds the 8 MB maximum file size.'],
+  INVALID_PDF_HEADER: [400, 'File does not appear to be a valid PDF document.'],
+  NO_EXTRACTABLE_TEXT: [
+    422,
+    'No selectable text was found in this PDF. Please upload a text-based PDF rather than scanned images.',
+  ],
+};
+
+/**
+ * Reads and parses a JSON request body from Express or raw Node HTTP streams.
+ * @param {import('http').IncomingMessage & { body?: unknown }} req
+ * @returns {Promise<Record<string, unknown>>}
+ */
 async function readJsonBody(req) {
   if (req.body && typeof req.body === 'object') {
     return req.body;
@@ -47,6 +62,14 @@ async function readJsonBody(req) {
   return raw ? JSON.parse(raw) : {};
 }
 
+/**
+ * Applies security/CORS headers, validates HTTP method, and checks per-IP rate limits.
+ * @param {object} req
+ * @param {object} res
+ * @param {string[]} allowedMethods
+ * @param {object} [deps]
+ * @returns {{ handled: boolean, config: ReturnType<typeof getServerConfig> }}
+ */
 function prepareRequest(req, res, allowedMethods, deps = {}) {
   const config = deps.config || getServerConfig();
   applySecurityHeaders(res);
@@ -64,8 +87,7 @@ function prepareRequest(req, res, allowedMethods, deps = {}) {
   }
 
   const limiter = deps.rateLimiter || defaultRateLimiter;
-  const ip = getClientIp(req);
-  const limitStatus = limiter(ip);
+  const limitStatus = limiter(getClientIp(req));
   res.setHeader('X-RateLimit-Remaining', String(limitStatus.remaining));
 
   if (!limitStatus.allowed) {
@@ -82,6 +104,168 @@ function prepareRequest(req, res, allowedMethods, deps = {}) {
   return { handled: false, config };
 }
 
+/**
+ * Parses JSON body and validates it against a Zod schema, sending HTTP 400/413 on failure.
+ * @template T
+ * @param {object} req
+ * @param {object} res
+ * @param {import('zod').ZodType<T>} schema
+ * @param {string} fallbackMessage
+ * @returns {Promise<T | null>}
+ */
+async function parseValidatedBody(req, res, schema, fallbackMessage) {
+  let body;
+  try {
+    body = await readJsonBody(req);
+  } catch (err) {
+    const isTooLarge = err?.message === 'BODY_TOO_LARGE';
+    sendError(
+      res,
+      isTooLarge ? 413 : 400,
+      isTooLarge ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON',
+      isTooLarge ? 'Upload exceeds maximum payload size.' : 'Invalid JSON request body.',
+    );
+    return null;
+  }
+
+  const parsed = schema.safeParse(body);
+  if (!parsed.success) {
+    sendError(
+      res,
+      400,
+      'VALIDATION_ERROR',
+      parsed.error.issues[0]?.message || fallbackMessage,
+      formatZodErrors(parsed.error),
+    );
+    return null;
+  }
+
+  return parsed.data;
+}
+
+/**
+ * Maps PDF parsing errors to safe client HTTP status codes and messages.
+ * @param {unknown} err
+ * @returns {[number, string, string]}
+ */
+function mapPdfError(err) {
+  const code = err instanceof Error ? err.message : 'PDF_PARSE_FAILED';
+  const mapped = PDF_ERROR_MAP[code];
+  if (mapped) {
+    return [mapped[0], code, mapped[1]];
+  }
+  return [
+    422,
+    'PDF_PARSE_FAILED',
+    'Could not extract text from this PDF. Please verify the file is not password-protected or corrupted.',
+  ];
+}
+
+/**
+ * Normalizes Gemini's structured chat response with safe follow-up and citation fallbacks.
+ * @param {string} rawText
+ * @param {string} language
+ * @param {Array<object>} retrievedChunks
+ * @param {string} mode
+ */
+function parseChatModelResponse(rawText, language, retrievedChunks, mode) {
+  const defaultFollowUps = DEFAULT_FOLLOWUPS[language] || DEFAULT_FOLLOWUPS.en;
+  let result;
+  try {
+    result = parseStructuredJson(rawText);
+  } catch {
+    result = {
+      answer: rawText,
+      followUps: defaultFollowUps,
+      citedChunkIds: [],
+      detectedTopic: 'Study Discussion',
+    };
+  }
+
+  const answer =
+    typeof result.answer === 'string' && result.answer.trim() ? result.answer.trim() : rawText;
+
+  const rawFollowUps = Array.isArray(result.followUps)
+    ? result.followUps.filter((item) => typeof item === 'string' && item.trim()).slice(0, 3)
+    : [];
+
+  const citedIds = new Set(Array.isArray(result.citedChunkIds) ? result.citedChunkIds : []);
+  let sources = retrievedChunks.filter((chunk) => citedIds.has(chunk.id));
+  if (sources.length === 0 && retrievedChunks.length > 0 && mode === 'document') {
+    sources = retrievedChunks.slice(0, 3);
+  }
+
+  return {
+    answer,
+    followUps: rawFollowUps.length > 0 ? rawFollowUps : defaultFollowUps,
+    detectedTopic:
+      typeof result.detectedTopic === 'string' && result.detectedTopic.trim()
+        ? result.detectedTopic.trim().slice(0, 60)
+        : 'Study Session',
+    sources: sources.map((s) => ({
+      id: s.id,
+      docId: s.docId,
+      docName: s.docName,
+      page: s.page,
+      excerpt: s.excerpt || s.text.slice(0, 260),
+      relevance: s.relevance ?? 0.5,
+    })),
+  };
+}
+
+/**
+ * Normalizes a single MCQ object returned by Gemini into a consistent 4-option structure.
+ * @param {object} question
+ * @param {number} index
+ * @param {string} fallbackTopic
+ */
+function normalizeQuizQuestion(question, index, fallbackTopic) {
+  const normalizedOptions = question.options.slice(0, 4).map((opt) => String(opt));
+  while (normalizedOptions.length < 4) {
+    normalizedOptions.push(`Option ${normalizedOptions.length + 1}`);
+  }
+  const safeCorrect =
+    Number.isInteger(question.correctIndex) &&
+    question.correctIndex >= 0 &&
+    question.correctIndex < 4
+      ? question.correctIndex
+      : 0;
+
+  return {
+    id: question.id || `q-${index + 1}`,
+    question: question.question.trim(),
+    options: normalizedOptions,
+    correctIndex: safeCorrect,
+    explanation:
+      typeof question.explanation === 'string' && question.explanation.trim()
+        ? question.explanation.trim()
+        : 'Review the core definition and try again.',
+    sourceRef:
+      typeof question.sourceRef === 'string' && question.sourceRef.trim()
+        ? question.sourceRef.trim()
+        : fallbackTopic || 'Study Notes',
+  };
+}
+
+/**
+ * Sends a sanitized error response for upstream Gemini failures or unexpected exceptions.
+ * @param {object} res
+ * @param {unknown} err
+ * @param {string} fallbackMessage
+ */
+function handleUpstreamError(res, err, fallbackMessage) {
+  if (err instanceof GeminiClientError) {
+    return sendError(res, err.status, err.code, err.message);
+  }
+  return sendError(res, 500, 'INTERNAL_ERROR', fallbackMessage);
+}
+
+/**
+ * GET /api/health — Reports backend readiness, configured model, and safe upload limits.
+ * @param {object} req
+ * @param {object} res
+ * @param {object} [deps]
+ */
 export async function handleHealth(req, res, deps = {}) {
   const { handled, config } = prepareRequest(req, res, ['GET'], deps);
   if (handled) return;
@@ -99,29 +283,20 @@ export async function handleHealth(req, res, deps = {}) {
   });
 }
 
+/**
+ * POST /api/pdf — Validates, parses, and chunks an uploaded base64 PDF document.
+ * @param {object} req
+ * @param {object} res
+ * @param {object} [deps]
+ */
 export async function handlePdfUpload(req, res, deps = {}) {
   const { handled } = prepareRequest(req, res, ['POST'], deps);
   if (handled) return;
 
-  let body;
-  try {
-    body = await readJsonBody(req);
-  } catch (err) {
-    const isTooLarge = err?.message === 'BODY_TOO_LARGE';
-    return sendError(
-      res,
-      isTooLarge ? 413 : 400,
-      isTooLarge ? 'PAYLOAD_TOO_LARGE' : 'INVALID_JSON',
-      isTooLarge ? 'Upload exceeds maximum payload size.' : 'Invalid JSON request body.',
-    );
-  }
+  const data = await parseValidatedBody(req, res, pdfUploadSchema, 'Invalid PDF upload payload.');
+  if (!data) return;
 
-  const parsed = pdfUploadSchema.safeParse(body);
-  if (!parsed.success) {
-    return sendError(res, 400, 'VALIDATION_ERROR', 'Invalid PDF upload payload.', formatZodErrors(parsed.error));
-  }
-
-  const base64Clean = parsed.data.contentBase64.replace(/^data:application\/pdf;base64,/i, '');
+  const base64Clean = data.contentBase64.replace(/^data:application\/pdf;base64,/i, '');
   const buffer = Buffer.from(base64Clean, 'base64');
   const docId = `doc-${crypto.randomUUID().slice(0, 8)}`;
 
@@ -129,51 +304,30 @@ export async function handlePdfUpload(req, res, deps = {}) {
     const parser = deps.parsePdfBuffer || parsePdfBuffer;
     const document = await parser({
       buffer,
-      filename: parsed.data.filename,
+      filename: data.filename,
       docId,
     });
     return sendJson(res, 200, { ok: true, document });
   } catch (err) {
-    const errorMap = {
-      EMPTY_PDF: [400, 'The uploaded PDF file is empty.'],
-      PDF_TOO_LARGE: [413, 'PDF exceeds the 8 MB maximum file size.'],
-      INVALID_PDF_HEADER: [400, 'File does not appear to be a valid PDF document.'],
-      NO_EXTRACTABLE_TEXT: [
-        422,
-        'No selectable text was found in this PDF. Please upload a text-based PDF rather than scanned images.',
-      ],
-    };
-    const [status, message] = errorMap[err?.message] || [
-      422,
-      'Could not extract text from this PDF. Please verify the file is not password-protected or corrupted.',
-    ];
-    return sendError(res, status, err?.message || 'PDF_PARSE_FAILED', message);
+    const [status, code, message] = mapPdfError(err);
+    return sendError(res, status, code, message);
   }
 }
 
+/**
+ * POST /api/chat — Retrieves relevant study chunks and generates a grounded multilingual reply.
+ * @param {object} req
+ * @param {object} res
+ * @param {object} [deps]
+ */
 export async function handleChat(req, res, deps = {}) {
   const { handled, config } = prepareRequest(req, res, ['POST'], deps);
   if (handled) return;
 
-  let body;
-  try {
-    body = await readJsonBody(req);
-  } catch {
-    return sendError(res, 400, 'INVALID_JSON', 'Invalid JSON request body.');
-  }
+  const data = await parseValidatedBody(req, res, chatRequestSchema, 'Invalid chat request.');
+  if (!data) return;
 
-  const parsed = chatRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    return sendError(
-      res,
-      400,
-      'VALIDATION_ERROR',
-      parsed.error.issues[0]?.message || 'Invalid chat request.',
-      formatZodErrors(parsed.error),
-    );
-  }
-
-  const { message, language, mode, history, chunks, profile } = parsed.data;
+  const { message, language, mode, history, chunks, profile } = data;
   const retrievedChunks = retrieveRelevantChunks(message, chunks, { topK: 5, history });
   const payload = buildChatPayload({
     message,
@@ -193,87 +347,33 @@ export async function handleChat(req, res, deps = {}) {
       fetchImpl: deps.fetchImpl,
     });
 
-    let result;
-    try {
-      result = parseStructuredJson(rawText);
-    } catch {
-      result = {
-        answer: rawText,
-        followUps: DEFAULT_FOLLOWUPS[language] || DEFAULT_FOLLOWUPS.en,
-        citedChunkIds: [],
-        detectedTopic: 'Study Discussion',
-      };
-    }
-
-    const answer = typeof result.answer === 'string' && result.answer.trim() ? result.answer.trim() : rawText;
-    const rawFollowUps = Array.isArray(result.followUps)
-      ? result.followUps.filter((item) => typeof item === 'string' && item.trim()).slice(0, 3)
-      : [];
-    const followUps =
-      rawFollowUps.length > 0
-        ? rawFollowUps
-        : DEFAULT_FOLLOWUPS[language] || DEFAULT_FOLLOWUPS.en;
-
-    const citedIds = new Set(Array.isArray(result.citedChunkIds) ? result.citedChunkIds : []);
-    let sources = retrievedChunks.filter((chunk) => citedIds.has(chunk.id));
-    if (sources.length === 0 && retrievedChunks.length > 0 && mode === 'document') {
-      sources = retrievedChunks.slice(0, 3);
-    }
-
-    return sendJson(res, 200, {
-      ok: true,
-      answer,
-      followUps,
-      detectedTopic:
-        typeof result.detectedTopic === 'string' && result.detectedTopic.trim()
-          ? result.detectedTopic.trim().slice(0, 60)
-          : 'Study Session',
-      sources: sources.map((s) => ({
-        id: s.id,
-        docId: s.docId,
-        docName: s.docName,
-        page: s.page,
-        excerpt: s.excerpt || s.text.slice(0, 260),
-        relevance: s.relevance ?? 0.5,
-      })),
-    });
+    const formatted = parseChatModelResponse(rawText, language, retrievedChunks, mode);
+    return sendJson(res, 200, { ok: true, ...formatted });
   } catch (err) {
-    if (err instanceof GeminiClientError) {
-      return sendError(res, err.status, err.code, err.message);
-    }
-    return sendError(res, 500, 'INTERNAL_ERROR', 'Unexpected error while generating study response.');
+    return handleUpstreamError(res, err, 'Unexpected error while generating study response.');
   }
 }
 
+/**
+ * POST /api/quiz — Generates a structured, document-grounded or topic-based MCQ quiz.
+ * @param {object} req
+ * @param {object} res
+ * @param {object} [deps]
+ */
 export async function handleQuiz(req, res, deps = {}) {
   const { handled, config } = prepareRequest(req, res, ['POST'], deps);
   if (handled) return;
 
-  let body;
-  try {
-    body = await readJsonBody(req);
-  } catch {
-    return sendError(res, 400, 'INVALID_JSON', 'Invalid JSON request body.');
-  }
+  const data = await parseValidatedBody(req, res, quizRequestSchema, 'Invalid quiz request.');
+  if (!data) return;
 
-  const parsed = quizRequestSchema.safeParse(body);
-  if (!parsed.success) {
-    return sendError(
-      res,
-      400,
-      'VALIDATION_ERROR',
-      parsed.error.issues[0]?.message || 'Invalid quiz request.',
-      formatZodErrors(parsed.error),
-    );
+  const { topic, language, difficulty, count, chunks, profile } = data;
+  let retrievedChunks = [];
+  if (chunks.length > 0) {
+    retrievedChunks = topic
+      ? retrieveRelevantChunks(topic, chunks, { topK: 6 })
+      : sampleRepresentativeChunks(chunks, 6);
   }
-
-  const { topic, language, difficulty, count, chunks, profile } = parsed.data;
-  const retrievedChunks =
-    chunks.length > 0
-      ? topic
-        ? retrieveRelevantChunks(topic, chunks, { topK: 6 })
-        : sampleRepresentativeChunks(chunks, 6)
-      : [];
 
   const payload = buildQuizPayload({
     topic,
@@ -295,34 +395,16 @@ export async function handleQuiz(req, res, deps = {}) {
 
     const parsedQuiz = parseStructuredJson(rawText);
     const rawQuestions = Array.isArray(parsedQuiz?.questions) ? parsedQuiz.questions : [];
-
     const questions = rawQuestions
-      .filter((q) => q && typeof q.question === 'string' && Array.isArray(q.options) && q.options.length >= 2)
+      .filter(
+        (q) =>
+          q &&
+          typeof q.question === 'string' &&
+          Array.isArray(q.options) &&
+          q.options.length >= 2,
+      )
       .slice(0, count)
-      .map((q, idx) => {
-        const normalizedOptions = q.options.slice(0, 4).map((opt) => String(opt));
-        while (normalizedOptions.length < 4) {
-          normalizedOptions.push(`Option ${normalizedOptions.length + 1}`);
-        }
-        const safeCorrect =
-          Number.isInteger(q.correctIndex) && q.correctIndex >= 0 && q.correctIndex < 4
-            ? q.correctIndex
-            : 0;
-        return {
-          id: q.id || `q-${idx + 1}`,
-          question: q.question.trim(),
-          options: normalizedOptions,
-          correctIndex: safeCorrect,
-          explanation:
-            typeof q.explanation === 'string' && q.explanation.trim()
-              ? q.explanation.trim()
-              : 'Review the core definition and try again.',
-          sourceRef:
-            typeof q.sourceRef === 'string' && q.sourceRef.trim()
-              ? q.sourceRef.trim()
-              : topic || 'Study Notes',
-        };
-      });
+      .map((q, idx) => normalizeQuizQuestion(q, idx, topic));
 
     if (questions.length === 0) {
       return sendError(
@@ -344,9 +426,6 @@ export async function handleQuiz(req, res, deps = {}) {
       },
     });
   } catch (err) {
-    if (err instanceof GeminiClientError) {
-      return sendError(res, err.status, err.code, err.message);
-    }
-    return sendError(res, 500, 'INTERNAL_ERROR', 'Unexpected error while generating quiz.');
+    return handleUpstreamError(res, err, 'Unexpected error while generating quiz.');
   }
 }

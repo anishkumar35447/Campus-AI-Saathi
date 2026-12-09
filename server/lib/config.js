@@ -16,6 +16,11 @@ export const LIMITS = {
   GEMINI_TIMEOUT_MS: 28_000,
 };
 
+/**
+ * Reads runtime server configuration exclusively from backend environment variables.
+ * @param {NodeJS.ProcessEnv} [env]
+ * @returns {{ apiKey: string, model: string, port: number, allowedOrigin: string }}
+ */
 export function getServerConfig(env = process.env) {
   return {
     apiKey: (env.GEMINI_API_KEY || '').trim(),
