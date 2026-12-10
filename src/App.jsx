@@ -214,6 +214,13 @@ export default function App() {
 
   return (
     <div className="app-shell">
+      <div className="ambient-canvas" aria-hidden="true">
+        <span className="grid-overlay" />
+        <span className="aurora-orb orb-1" />
+        <span className="aurora-orb orb-2" />
+        <span className="aurora-orb orb-3" />
+      </div>
+
       <a href="#main-workspace" className="skip-link">
         {t(session.language, 'skipToMain')}
       </a>

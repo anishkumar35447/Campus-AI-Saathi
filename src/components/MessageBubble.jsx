@@ -92,6 +92,11 @@ export function MessageBubble({
                 {isSpeaking ? (
                   <>
                     <Square size={13} aria-hidden="true" />
+                    <span className="voice-bars compact" aria-hidden="true">
+                      <span />
+                      <span />
+                      <span />
+                    </span>
                     <span>{t(language, 'stopAudio')}</span>
                   </>
                 ) : (

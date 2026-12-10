@@ -138,21 +138,26 @@ export function ChatWorkspace({
             <h2 className="empty-title">{t(language, 'emptyTitle')}</h2>
             <p className="empty-subtitle">{t(language, 'emptySubtitle')}</p>
 
+            <div className="capability-strip" aria-hidden="true">
+              <span className="cap-pill">EN / हिंदी / Hinglish</span>
+              <span className="cap-pill">Voice Mic &amp; Spoken Audio</span>
+              <span className="cap-pill">Page-Cited PDF Q&amp;A</span>
+              <span className="cap-pill">Adaptive Quiz Lab</span>
+            </div>
+
             <div className="starter-grid">
               {Array.isArray(starterPrompts) &&
                 starterPrompts.map((prompt, idx) => (
                   <button
                     key={idx}
                     type="button"
-                    className="starter-card"
+                    className={`starter-card starter-tone-${(idx % 4) + 1}`}
                     onClick={() => onSendMessage(prompt)}
                   >
-                    <Sparkles
-                      size={16}
-                      style={{ color: 'var(--accent-primary)', flexShrink: 0, marginTop: 2 }}
-                      aria-hidden="true"
-                    />
-                    <span>{prompt}</span>
+                    <span className="starter-icon-box" aria-hidden="true">
+                      <Sparkles size={16} />
+                    </span>
+                    <span className="starter-text">{prompt}</span>
                   </button>
                 ))}
             </div>
@@ -203,6 +208,13 @@ export function ChatWorkspace({
           {speech.isListening && (
             <div className="listening-banner" role="status" aria-live="polite">
               <span className="pulse-dot" aria-hidden="true" />
+              <span className="voice-bars" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+                <span />
+                <span />
+              </span>
               <span>
                 {t(language, 'listening')}
                 {speech.interimTranscript ? ` — "${speech.interimTranscript}"` : ''}
