@@ -4,7 +4,6 @@ import {
   FileSearch,
   GraduationCap,
   ListChecks,
-  Loader2,
   Mic,
   MicOff,
   Send,
@@ -177,11 +176,12 @@ export function ChatWorkspace({
 
         {isLoading && (
           <div className="message-row model" aria-live="polite">
-            <div
-              className="message-bubble model"
-              style={{ display: 'flex', alignItems: 'center', gap: 10 }}
-            >
-              <Loader2 size={17} aria-hidden="true" />
+            <div className="message-bubble model thinking-bubble">
+              <span className="thinking-dots" aria-hidden="true">
+                <span />
+                <span />
+                <span />
+              </span>
               <span>{t(language, 'thinking')}</span>
             </div>
           </div>
